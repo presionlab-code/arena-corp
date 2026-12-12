@@ -1,0 +1,178 @@
+package com.presionlab.arenacorp
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val Fondo = Color(0xFF0E0E10)
+private val Capa = Color(0xFF1C1C20)
+private val Claro = Color(0xFFF2F2F3)
+private val Gris = Color(0xFF8B8B90)
+private val Rojo = Color(0xFFFF1414)
+private val Verde = Color(0xFF6FBF7A)
+private val Azul = Color(0xFF9EC5FF)
+
+private val RedHat = FontFamily(
+    Font(R.font.red_hat_display, FontWeight.Light),
+    Font(R.font.red_hat_display, FontWeight.Normal),
+    Font(R.font.red_hat_display, FontWeight.Medium),
+    Font(R.font.red_hat_display, FontWeight.Bold),
+    Font(R.font.red_hat_display, FontWeight.ExtraBold),
+)
+
+class MainActivity : ComponentActivity() {
+    private val recarga = mutableIntStateOf(0)
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        setContent { Arena(recarga.intValue) }
+    }
+    override fun onResume() { super.onResume(); recarga.intValue++ }
+}
+
+@Composable
+private fun T(t: String, tam: Int, color: Color = Claro, peso: Int = 400, modifier: Modifier = Modifier, esp: Float = 0f, lineas: Int = Int.MAX_VALUE) =
+    BasicText(t, modifier, TextStyle(color = color, fontSize = tam.sp, fontWeight = FontWeight(peso), fontFamily = RedHat, letterSpacing = esp.sp), maxLines = lineas)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Arena(recarga: Int) {
+    val ctx = LocalContext.current
+    val ajustes = remember { Ajustes(ctx) }
+    val apps = remember(recarga) { cargarApps(ctx) }
+    var fijadas by remember(recarga) { mutableStateOf(ajustes.fijadas) }
+    var ahora by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) { while (true) { ahora = Date(); delay(10_000) } }
+
+    val (bat, cargando) = remember(ahora) { bateria(ctx) }
+    val ip = remember(ahora, recarga) { ipWifi(ctx) }
+    val fijadasApps = fijadas.mapNotNull { k -> apps.firstOrNull { it.clave == k } }
+
+    fun guardar(nueva: List<String>) { fijadas = nueva; ajustes.fijadas = nueva }
+    fun fijar(a: App) { if (a.clave !in fijadas) guardar(fijadas + a.clave) }
+    fun quitar(a: App) { guardar(fijadas - a.clave) }
+    fun mover(i: Int, d: Int) {
+        val j = i + d; if (j < 0 || j >= fijadas.size) return
+        val l = fijadas.toMutableList(); val t = l[i]; l[i] = l[j]; l[j] = t; guardar(l)
+    }
+
+    val horas = remember(ahora) { SimpleDateFormat("h:mm", Locale("es")).format(ahora) }
+    val ampm = remember(ahora) { SimpleDateFormat("a", Locale("es")).format(ahora).lowercase() }
+    val fecha = remember(ahora) {
+        SimpleDateFormat("EEEE d 'de' MMMM", Locale("es")).format(ahora)
+            .replaceFirstChar { it.uppercase() }
+    }
+
+    Column(Modifier.fillMaxSize().background(Fondo).padding(horizontal = 22.dp)) {
+        // reloj + batería
+        Row(Modifier.fillMaxWidth().padding(top = 34.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    T(horas, 52, Claro, 300)
+                    T(" $ampm", 16, Gris, 500, Modifier.padding(bottom = 10.dp))
+                }
+                T(fecha, 14, Gris, 500)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                Box(Modifier.size(7.dp).clip(RoundedCornerShape(99.dp)).background(if (cargando) Verde else if (bat <= 20) Rojo else Gris))
+                Spacer(Modifier.width(6.dp))
+                T("$bat%", 14, Claro, 700)
+            }
+        }
+
+        // identidad
+        Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.Bottom) {
+            T("Arena Corp", 24, Claro, 800)
+            T("  by ", 12, Gris, 400, Modifier.padding(bottom = 3.dp))
+            T("PRESION", 12, Claro, 300, Modifier.padding(bottom = 3.dp))
+            T("LAB", 12, Rojo, 700, Modifier.padding(bottom = 3.dp))
+        }
+
+        // tarjeta de red
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(16.dp)).background(Capa).padding(16.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T("RED WIFI", 10, Gris, 700, esp = 1f)
+                Row(Modifier.padding(top = 3.dp).clickable {
+                    if (ip != null) {
+                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ip", ip))
+                        Toast.makeText(ctx, "IP copiada", Toast.LENGTH_SHORT).show()
+                    }
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    T(ip ?: "Sin conexión Wi-Fi", 19, Claro, 700)
+                    if (ip != null) T("  ⧉", 15, Azul, 700)
+                }
+            }
+            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Rojo).clickable {
+                if (!abrirRastro(ctx)) Toast.makeText(ctx, "Rastro no está instalado", Toast.LENGTH_SHORT).show()
+            }.padding(16.dp, 10.dp)) { T("Escanear", 14, Color.White, 700) }
+        }
+
+        LazyColumn(Modifier.fillMaxSize().padding(top = 14.dp)) {
+            if (fijadasApps.isNotEmpty()) {
+                item { T("FIJADAS", 10, Gris, 700, Modifier.padding(top = 8.dp, bottom = 4.dp), esp = 1f) }
+                itemsIndexed(fijadasApps) { i, a ->
+                    Row(Modifier.fillMaxWidth().clickable { lanzar(ctx, a) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(99.dp)).background(Rojo))
+                        Spacer(Modifier.width(12.dp))
+                        T(a.nombre, 18, Claro, 500, Modifier.weight(1f), lineas = 1)
+                        Control("▲", if (i > 0) Claro else Color(0xFF3A3A3E)) { mover(i, -1) }
+                        Control("▼", if (i < fijadasApps.size - 1) Claro else Color(0xFF3A3A3E)) { mover(i, 1) }
+                        Control("✕", Gris) { quitar(a) }
+                    }
+                }
+                item { Spacer(Modifier.height(6.dp)); Divider(); T("APLICACIONES", 10, Gris, 700, Modifier.padding(top = 14.dp, bottom = 4.dp), esp = 1f) }
+            }
+            items(apps) { a ->
+                Row(Modifier.fillMaxWidth().combinedClickable(onClick = { lanzar(ctx, a) }, onLongClick = {
+                    val estaba = a.clave in fijadas
+                    if (estaba) quitar(a) else fijar(a)
+                    Toast.makeText(ctx, if (estaba) "Quitada de fijadas" else "Fijada arriba", Toast.LENGTH_SHORT).show()
+                }).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(a.nombre, 18, if (a.clave in fijadas) Gris else Claro, 500, Modifier.weight(1f), lineas = 1)
+                    if (a.clave in fijadas) T("fijada", 11, Rojo, 700)
+                }
+            }
+            item { Spacer(Modifier.height(30.dp)); T("Mantén pulsada una app para fijarla arriba.", 12, Gris, 400); Spacer(Modifier.height(20.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun Control(s: String, color: Color, al: () -> Unit) =
+    Box(Modifier.clip(RoundedCornerShape(99.dp)).clickable { al() }.padding(8.dp)) { T(s, 15, color, 700) }
+
+@Composable
+private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF26262A)))
+
+// pequeño ayudante: itemsIndexed para LazyColumn
+private fun <T> androidx.compose.foundation.lazy.LazyListScope.itemsIndexed(lista: List<T>, contenido: @Composable (Int, T) -> Unit) {
+    items(lista.size) { i -> contenido(i, lista[i]) }
+}
