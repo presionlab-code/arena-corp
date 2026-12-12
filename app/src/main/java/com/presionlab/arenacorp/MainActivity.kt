@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -88,10 +89,14 @@ fun Arena(recarga: Int, actualizar: Actualizar) {
         val l = fijadas.toMutableList(); val t = l[i]; l[i] = l[j]; l[j] = t; guardar(l)
     }
 
+    val lista = rememberLazyListState()
+    // Al volver al inicio (cada onResume incrementa recarga), la lista regresa arriba.
+    LaunchedEffect(recarga) { lista.scrollToItem(0) }
+
     Column(Modifier.fillMaxSize().background(Fondo).padding(horizontal = 22.dp)) {
         Encabezado(ctx)
 
-        LazyColumn(Modifier.fillMaxSize().padding(top = 14.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(top = 14.dp), state = lista) {
             if (fijadasApps.isNotEmpty()) {
                 item { T("FIJADAS", 10, Gris, 700, Modifier.padding(top = 8.dp, bottom = 4.dp), esp = 1f) }
                 itemsIndexed(fijadasApps) { i, a ->
