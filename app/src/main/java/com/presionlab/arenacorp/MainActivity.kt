@@ -157,6 +157,8 @@ private fun Encabezado(ctx: Context) {
         }
         Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.Bottom) {
             T("Arena Corp", 24, Claro, 800)
+            Spacer(Modifier.width(5.dp))
+            Box(Modifier.padding(bottom = 7.dp).size(7.dp).clip(RoundedCornerShape(2.dp)).background(Rojo))
             T("  by ", 12, Gris, 400, Modifier.padding(bottom = 3.dp))
             T("PRESION", 12, Claro, 300, Modifier.padding(bottom = 3.dp))
             T("LAB", 12, Rojo, 700, Modifier.padding(bottom = 3.dp))
