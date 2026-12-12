@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,13 +49,11 @@ private val Rojo = Color(0xFFFF1414)
 private val Verde = Color(0xFF6FBF7A)
 private val Azul = Color(0xFF9EC5FF)
 
-private val RedHat = FontFamily(
-    Font(R.font.red_hat_display, FontWeight.Light),
-    Font(R.font.red_hat_display, FontWeight.Normal),
-    Font(R.font.red_hat_display, FontWeight.Medium),
-    Font(R.font.red_hat_display, FontWeight.Bold),
-    Font(R.font.red_hat_display, FontWeight.ExtraBold),
-)
+// Red Hat Display es fuente VARIABLE: hay que fijar el eje de peso con variationSettings,
+// si no Android sintetiza cada peso (faux-bold) y el scroll de la lista se pone lentísimo.
+private val RedHat = FontFamily(listOf(300, 400, 500, 700, 800).map {
+    Font(R.font.red_hat_display, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
+})
 
 class MainActivity : ComponentActivity() {
     private val recarga = mutableIntStateOf(0)
@@ -78,71 +77,19 @@ fun Arena(recarga: Int, actualizar: Actualizar) {
     val ajustes = remember { Ajustes(ctx) }
     val apps = remember(recarga) { cargarApps(ctx) }
     var fijadas by remember(recarga) { mutableStateOf(ajustes.fijadas) }
-    var ahora by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { ahora = Date(); delay(10_000) } }
-
-    val (bat, cargando) = remember(ahora) { bateria(ctx) }
-    val ip = remember(ahora, recarga) { ipWifi(ctx) }
+    val fijadasSet = fijadas.toSet()
     val fijadasApps = fijadas.mapNotNull { k -> apps.firstOrNull { it.clave == k } }
 
     fun guardar(nueva: List<String>) { fijadas = nueva; ajustes.fijadas = nueva }
-    fun fijar(a: App) { if (a.clave !in fijadas) guardar(fijadas + a.clave) }
+    fun fijar(a: App) { if (a.clave !in fijadasSet) guardar(fijadas + a.clave) }
     fun quitar(a: App) { guardar(fijadas - a.clave) }
     fun mover(i: Int, d: Int) {
         val j = i + d; if (j < 0 || j >= fijadas.size) return
         val l = fijadas.toMutableList(); val t = l[i]; l[i] = l[j]; l[j] = t; guardar(l)
     }
 
-    val horas = remember(ahora) { SimpleDateFormat("h:mm", Locale("es")).format(ahora) }
-    val ampm = remember(ahora) { SimpleDateFormat("a", Locale("es")).format(ahora).lowercase() }
-    val fecha = remember(ahora) {
-        SimpleDateFormat("EEEE d 'de' MMMM", Locale("es")).format(ahora)
-            .replaceFirstChar { it.uppercase() }
-    }
-
     Column(Modifier.fillMaxSize().background(Fondo).padding(horizontal = 22.dp)) {
-        // reloj + batería
-        Row(Modifier.fillMaxWidth().padding(top = 34.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    T(horas, 52, Claro, 300)
-                    T(" $ampm", 16, Gris, 500, Modifier.padding(bottom = 10.dp))
-                }
-                T(fecha, 14, Gris, 500)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                Box(Modifier.size(7.dp).clip(RoundedCornerShape(99.dp)).background(if (cargando) Verde else if (bat <= 20) Rojo else Gris))
-                Spacer(Modifier.width(6.dp))
-                T("$bat%", 14, Claro, 700)
-            }
-        }
-
-        // identidad
-        Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.Bottom) {
-            T("Arena Corp", 24, Claro, 800)
-            T("  by ", 12, Gris, 400, Modifier.padding(bottom = 3.dp))
-            T("PRESION", 12, Claro, 300, Modifier.padding(bottom = 3.dp))
-            T("LAB", 12, Rojo, 700, Modifier.padding(bottom = 3.dp))
-        }
-
-        // tarjeta de red
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(16.dp)).background(Capa).padding(16.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                T("RED WIFI", 10, Gris, 700, esp = 1f)
-                Row(Modifier.padding(top = 3.dp).clickable {
-                    if (ip != null) {
-                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ip", ip))
-                        Toast.makeText(ctx, "IP copiada", Toast.LENGTH_SHORT).show()
-                    }
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    T(ip ?: "Sin conexión Wi-Fi", 19, Claro, 700)
-                    if (ip != null) T("  ⧉", 15, Azul, 700)
-                }
-            }
-            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Rojo).clickable {
-                if (!abrirRastro(ctx)) Toast.makeText(ctx, "Rastro no está instalado", Toast.LENGTH_SHORT).show()
-            }.padding(16.dp, 10.dp)) { T("Escanear", 14, Color.White, 700) }
-        }
+        Encabezado(ctx)
 
         LazyColumn(Modifier.fillMaxSize().padding(top = 14.dp)) {
             if (fijadasApps.isNotEmpty()) {
@@ -159,14 +106,14 @@ fun Arena(recarga: Int, actualizar: Actualizar) {
                 }
                 item { Spacer(Modifier.height(6.dp)); Divider(); T("APLICACIONES", 10, Gris, 700, Modifier.padding(top = 14.dp, bottom = 4.dp), esp = 1f) }
             }
-            items(apps) { a ->
+            items(apps, key = { it.clave }) { a ->
+                val fijada = a.clave in fijadasSet
                 Row(Modifier.fillMaxWidth().combinedClickable(onClick = { lanzar(ctx, a) }, onLongClick = {
-                    val estaba = a.clave in fijadas
-                    if (estaba) quitar(a) else fijar(a)
-                    Toast.makeText(ctx, if (estaba) "Quitada de fijadas" else "Fijada arriba", Toast.LENGTH_SHORT).show()
+                    if (fijada) quitar(a) else fijar(a)
+                    Toast.makeText(ctx, if (fijada) "Quitada de fijadas" else "Fijada arriba", Toast.LENGTH_SHORT).show()
                 }).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(a.nombre, 18, if (a.clave in fijadas) Gris else Claro, 500, Modifier.weight(1f), lineas = 1)
-                    if (a.clave in fijadas) T("fijada", 11, Rojo, 700)
+                    T(a.nombre, 18, if (fijada) Gris else Claro, 500, Modifier.weight(1f), lineas = 1)
+                    if (fijada) T("fijada", 11, Rojo, 700)
                 }
             }
             item {
@@ -176,6 +123,60 @@ fun Arena(recarga: Int, actualizar: Actualizar) {
                 T("Mantén pulsada una app para fijarla arriba.", 12, Gris, 400)
                 Spacer(Modifier.height(24.dp))
             }
+        }
+    }
+}
+
+/** Reloj + batería + identidad + tarjeta de red. Aparte para que el tic del reloj
+ *  (cada 10 s) recomponga solo esta parte y NO toda la lista de apps. */
+@Composable
+private fun Encabezado(ctx: Context) {
+    var ahora by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) { while (true) { ahora = Date(); delay(10_000) } }
+    val (bat, cargando) = remember(ahora) { bateria(ctx) }
+    val ip = remember(ahora) { ipWifi(ctx) }
+    val horas = remember(ahora) { SimpleDateFormat("h:mm", Locale("es")).format(ahora) }
+    val ampm = remember(ahora) { SimpleDateFormat("a", Locale("es")).format(ahora).lowercase() }
+    val fecha = remember(ahora) {
+        SimpleDateFormat("EEEE d 'de' MMMM", Locale("es")).format(ahora).replaceFirstChar { it.uppercase() }
+    }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(top = 34.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    T(horas, 52, Claro, 300)
+                    T(" $ampm", 16, Gris, 500, Modifier.padding(bottom = 10.dp))
+                }
+                T(fecha, 14, Gris, 500)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                Box(Modifier.size(7.dp).clip(RoundedCornerShape(99.dp)).background(if (cargando) Verde else if (bat <= 20) Rojo else Gris))
+                Spacer(Modifier.width(6.dp))
+                T("$bat%", 14, Claro, 700)
+            }
+        }
+        Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.Bottom) {
+            T("Arena Corp", 24, Claro, 800)
+            T("  by ", 12, Gris, 400, Modifier.padding(bottom = 3.dp))
+            T("PRESION", 12, Claro, 300, Modifier.padding(bottom = 3.dp))
+            T("LAB", 12, Rojo, 700, Modifier.padding(bottom = 3.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(16.dp)).background(Capa).padding(16.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T("RED WIFI", 10, Gris, 700, esp = 1f)
+                Row(Modifier.padding(top = 3.dp).clickable {
+                    if (ip != null) {
+                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ip", ip))
+                        Toast.makeText(ctx, "IP copiada", Toast.LENGTH_SHORT).show()
+                    }
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    T(ip ?: "Sin conexión Wi-Fi", 19, Claro, 700)
+                    if (ip != null) T("  ⧉", 15, Azul, 700)
+                }
+            }
+            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Rojo).clickable {
+                if (!abrirRastro(ctx)) Toast.makeText(ctx, "Rastro no está instalado", Toast.LENGTH_SHORT).show()
+            }.padding(16.dp, 10.dp)) { T("Escanear", 14, Color.White, 700) }
         }
     }
 }
