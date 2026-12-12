@@ -3,7 +3,10 @@ package com.presionlab.arenacorp
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,7 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,7 +33,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,11 +58,13 @@ private val RedHat = FontFamily(
 
 class MainActivity : ComponentActivity() {
     private val recarga = mutableIntStateOf(0)
+    private val actualizar by lazy { Actualizar(this) }
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        setContent { Arena(recarga.intValue) }
+        setContent { Arena(recarga.intValue, actualizar) }
     }
-    override fun onResume() { super.onResume(); recarga.intValue++ }
+    override fun onResume() { super.onResume(); recarga.intValue++; lifecycleScope.launch { actualizar.seguir() } }
+    override fun onDestroy() { super.onDestroy(); actualizar.soltar() }
 }
 
 @Composable
@@ -64,7 +73,7 @@ private fun T(t: String, tam: Int, color: Color = Claro, peso: Int = 400, modifi
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Arena(recarga: Int) {
+fun Arena(recarga: Int, actualizar: Actualizar) {
     val ctx = LocalContext.current
     val ajustes = remember { Ajustes(ctx) }
     val apps = remember(recarga) { cargarApps(ctx) }
@@ -160,7 +169,13 @@ fun Arena(recarga: Int) {
                     if (a.clave in fijadas) T("fijada", 11, Rojo, 700)
                 }
             }
-            item { Spacer(Modifier.height(30.dp)); T("Mantén pulsada una app para fijarla arriba.", 12, Gris, 400); Spacer(Modifier.height(20.dp)) }
+            item {
+                Spacer(Modifier.height(24.dp)); Divider(); Spacer(Modifier.height(14.dp))
+                PanelActualizar(actualizar)
+                Spacer(Modifier.height(16.dp))
+                T("Mantén pulsada una app para fijarla arriba.", 12, Gris, 400)
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }
@@ -171,6 +186,59 @@ private fun Control(s: String, color: Color, al: () -> Unit) =
 
 @Composable
 private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF26262A)))
+
+@Composable
+private fun PanelActualizar(a: Actualizar) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val paso = a.paso
+    val v = BuildConfig.VERSION_NAME
+    val (titulo, nota) = when (paso) {
+        Paso.Nada -> "Buscar actualización" to "Tienes la versión $v"
+        Paso.Buscando -> "Buscando…" to "Un momento"
+        Paso.AlDia -> "Arena Corp está al día" to "Tienes la versión $v"
+        is Paso.Hay -> "Instalar versión ${paso.version}" to "Tienes la $v"
+        is Paso.FaltaPermiso -> "Dar permiso" to "Android lo pide una vez para instalar"
+        is Paso.Bajando -> "Bajando…" to "${(paso.parte * 100).toInt()} %"
+        Paso.Instalando -> "Instalando…" to "Se abrirá de nuevo sola"
+        is Paso.FaltaCodigo -> "Buscar actualización" to "Hace falta tu código de acceso"
+        is Paso.Fallo -> "Intentar de nuevo" to paso.motivo
+    }
+    val fuerte = paso is Paso.Hay || paso is Paso.FaltaPermiso
+    Column {
+        T("ACTUALIZAR ARENA CORP", 10, Gris, 700, Modifier.padding(bottom = 8.dp), esp = 1f)
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (fuerte) Rojo else Capa).clickable {
+            when (paso) {
+                is Paso.Hay -> scope.launch { a.instalar(paso) }
+                is Paso.FaltaPermiso -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", ctx.packageName, null)))
+                is Paso.FaltaCodigo -> {}
+                else -> scope.launch { a.buscar() }
+            }
+        }.padding(vertical = 13.dp), contentAlignment = Alignment.Center) { T(titulo, 15, if (fuerte) Color.White else Claro, 700) }
+        Spacer(Modifier.height(6.dp))
+        T(nota, 12, if (paso is Paso.Fallo) Rojo else Gris, 400)
+        if (paso is Paso.Bajando) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Capa)) {
+                Box(Modifier.fillMaxWidth(paso.parte.coerceIn(0f, 1f)).fillMaxHeight().background(Rojo))
+            }
+        }
+        if (paso is Paso.FaltaCodigo) {
+            var c by remember { mutableStateOf("") }
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Capa).padding(13.dp, 11.dp)) {
+                if (c.isEmpty()) T("Pega tu código de acceso…", 14, Gris, 400)
+                BasicTextField(c, { c = it }, textStyle = TextStyle(color = Claro, fontSize = 15.sp, fontFamily = RedHat), cursorBrush = SolidColor(Rojo), singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(8.dp))
+            Row {
+                T("Crear uno", 13, Gris, 700, Modifier.clickable { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Actualizar.CREAR))) })
+                Spacer(Modifier.weight(1f))
+                T("Guardar", 13, Claro, 700, Modifier.clickable { scope.launch { a.guardarCodigo(c) } })
+            }
+        }
+    }
+}
 
 // pequeño ayudante: itemsIndexed para LazyColumn
 private fun <T> androidx.compose.foundation.lazy.LazyListScope.itemsIndexed(lista: List<T>, contenido: @Composable (Int, T) -> Unit) {
