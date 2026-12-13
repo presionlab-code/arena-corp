@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -42,8 +43,11 @@ class Actualizar(private val ctx: Context) {
     private val respuesta = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (val r = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                PackageInstaller.STATUS_PENDING_USER_ACTION ->
-                    i.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { ctx.startActivity(it) }
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    val extra = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                                else i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                    extra?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
                 PackageInstaller.STATUS_SUCCESS -> paso = Paso.AlDia
                 PackageInstaller.STATUS_FAILURE_ABORTED -> paso = Paso.Fallo("No se instaló")
                 PackageInstaller.STATUS_FAILURE_STORAGE -> paso = Paso.Fallo("No hay espacio en el teléfono")
@@ -111,8 +115,8 @@ class Actualizar(private val ctx: Context) {
                 val p = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 p.setAppPackageName(ctx.packageName)
                 p.setSize(hay.peso)
-                // Desde la segunda vez Android ya no pregunta: la instaló la propia Arena
-                p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                // En Android 12+ ya no vuelve a preguntar; en versiones viejas pedirá confirmar (normal)
+                if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 id = instalador.createSession(p)
                 instalador.openSession(id).use { s ->
                     var con = abrir(hay.url, codigo, "application/octet-stream")
