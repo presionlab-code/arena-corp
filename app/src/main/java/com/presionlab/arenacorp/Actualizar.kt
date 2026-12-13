@@ -104,7 +104,7 @@ class Actualizar(private val ctx: Context) {
         if (!ctx.packageManager.canRequestPackageInstalls()) { paso = Paso.FaltaPermiso(hay); return }
         val codigo = prefs.getString("codigo", null) ?: return
         paso = Paso.Bajando(0f)
-        val fallo = withContext(Dispatchers.IO) {
+        val motivo = withContext(Dispatchers.IO) {
             val instalador = ctx.packageManager.packageInstaller
             var id = -1
             runCatching {
@@ -116,13 +116,14 @@ class Actualizar(private val ctx: Context) {
                 id = instalador.createSession(p)
                 instalador.openSession(id).use { s ->
                     var con = abrir(hay.url, codigo, "application/octet-stream")
-                    // GitHub manda a otro servidor: allí se va sin el código de acceso
-                    if (con.responseCode in 301..308) {
+                    // GitHub manda a otro servidor (puede haber varios saltos): allí se va sin el código de acceso
+                    var saltos = 0
+                    while (con.responseCode in 301..308 && saltos++ < 5) {
                         val destino = con.getHeaderField("Location")
                         con.disconnect()
                         con = abrir(destino, null, "application/octet-stream")
                     }
-                    check(con.responseCode == 200)
+                    if (con.responseCode != 200) error("el servidor respondió ${con.responseCode}")
                     var van = 0L
                     s.openWrite("arenacorp.apk", 0, hay.peso).use { sale ->
                         con.inputStream.use { entra ->
@@ -142,9 +143,10 @@ class Actualizar(private val ctx: Context) {
                     paso = Paso.Instalando
                     s.commit(PendingIntent.getBroadcast(ctx, id, Intent(AVISO).setPackage(ctx.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender)
                 }
-            }.onFailure { if (id >= 0) runCatching { instalador.abandonSession(id) } }.isFailure
+                null
+            }.getOrElse { e -> if (id >= 0) runCatching { instalador.abandonSession(id) }; e.message ?: "error desconocido" }
         }
-        if (fallo) paso = Paso.Fallo("No se pudo bajar")
+        if (motivo != null) paso = Paso.Fallo("No se pudo bajar: $motivo")
     }
 
     /** Al volver de dar el permiso, sigue sola. */
