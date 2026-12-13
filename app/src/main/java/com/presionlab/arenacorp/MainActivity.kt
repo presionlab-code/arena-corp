@@ -4,8 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.net.Uri
 import android.os.Bundle
+import android.os.UserHandle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -59,10 +61,25 @@ private val RedHat = FontFamily(listOf(300, 400, 500, 700, 800).map {
 class MainActivity : ComponentActivity() {
     private val recarga = mutableIntStateOf(0)
     private val actualizar by lazy { Actualizar(this) }
+    private val launcherApps by lazy { getSystemService(LauncherApps::class.java) }
+
+    // Avisa en cuanto se instala, borra o actualiza una app, sin esperar a volver a Arena.
+    // Así una app recién descargada aparece sola en la lista.
+    private fun refrescar() { runOnUiThread { recarga.intValue++ } }
+    private val cambios = object : LauncherApps.Callback() {
+        override fun onPackageAdded(p: String?, u: UserHandle?) = refrescar()
+        override fun onPackageRemoved(p: String?, u: UserHandle?) = refrescar()
+        override fun onPackageChanged(p: String?, u: UserHandle?) = refrescar()
+        override fun onPackagesAvailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refrescar()
+        override fun onPackagesUnavailable(p: Array<out String>?, u: UserHandle?, r: Boolean) = refrescar()
+    }
+
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         setContent { Arena(recarga.intValue, actualizar) }
     }
+    override fun onStart() { super.onStart(); launcherApps.registerCallback(cambios) }
+    override fun onStop() { super.onStop(); launcherApps.unregisterCallback(cambios) }
     override fun onResume() { super.onResume(); recarga.intValue++; lifecycleScope.launch { actualizar.seguir() } }
     override fun onDestroy() { super.onDestroy(); actualizar.soltar() }
 }

@@ -9,8 +9,8 @@ android {
         applicationId = "com.presionlab.arenacorp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.2.4"
+        versionCode = 7
+        versionName = "0.2.5"
     }
     buildFeatures { compose = true; buildConfig = true }
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
