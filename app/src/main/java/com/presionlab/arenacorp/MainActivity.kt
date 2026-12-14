@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -52,16 +53,33 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Fondo = Color(0xFFF4F5F7)
-private val Capa = Color(0xFFFFFFFF)
-private val Linea = Color(0xFFE1E4E9)
-private val Claro = Color(0xFF1B1D21)   // texto principal
-private val Gris = Color(0xFF6B717C)
-private val Gris2 = Color(0xFF4F5560)
-private val Apagado = Color(0xFFC3C8D0)
-private val Rojo = Color(0xFFEE0000)    // solo la firma
-private val Verde = Color(0xFF1E9E5A)
-private val Azul = Color(0xFF1A66E0)    // botones primarios
+// Modo oscuro: sigue el ajuste del sistema. MainActivity lo fija al crearse (Android la vuelve a crear
+// cuando cambia el modo), y cada color de la paleta se lee de aquí, así toda la app cambia sola.
+object Noche {
+    var activa by mutableStateOf(false)
+    /** "auto" (sigue al sistema), "claro" u "oscuro". Se guarda en esta app. */
+    fun modo(ctx: android.content.Context) = ctx.getSharedPreferences("apariencia", 0).getString("tema", "auto") ?: "auto"
+    fun aplicar(act: android.app.Activity) {
+        val sistema = (act.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        activa = when (modo(act)) { "claro" -> false; "oscuro" -> true; else -> sistema }
+    }
+    /** Guarda la elección y rehace la pantalla para que todo cambie al instante (portada incluida). */
+    fun elegir(act: android.app.Activity, m: String) {
+        act.getSharedPreferences("apariencia", 0).edit().putString("tema", m).apply()
+        act.recreate()
+    }
+}
+private fun tono(claro: Long, oscuro: Long) = Color(if (Noche.activa) oscuro else claro)
+private val Fondo: Color get() = tono(0xFFF4F5F7, 0xFF0F1012)
+private val Capa: Color get() = tono(0xFFFFFFFF, 0xFF18191C)
+private val Linea: Color get() = tono(0xFFE1E4E9, 0xFF2C2F35)
+private val Claro: Color get() = tono(0xFF1B1D21, 0xFFEDEEF0)   // texto principal
+private val Gris: Color get() = tono(0xFF6B717C, 0xFF8E949D)
+private val Gris2: Color get() = tono(0xFF4F5560, 0xFFA4AAB3)
+private val Apagado: Color get() = tono(0xFFC3C8D0, 0xFF3A3D44)
+private val Rojo: Color get() = tono(0xFFEE0000, 0xFFFF3B30)    // solo la firma
+private val Verde: Color get() = tono(0xFF1E9E5A, 0xFF5CC98A)
+private val Azul: Color get() = tono(0xFF1A66E0, 0xFF4D8DF7)    // botones primarios
 
 // Red Hat Display es fuente VARIABLE: hay que fijar el eje de peso con variationSettings,
 // si no Android sintetiza cada peso (faux-bold) y el scroll de la lista se pone lentísimo.
@@ -86,9 +104,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(s: Bundle?) {
+        Noche.aplicar(this)
+        window.decorView.setBackgroundColor(Fondo.toArgb())
         // Borde a borde: la portada pasa por debajo de la barra de estado (reloj) con iconos oscuros.
         // La barra de navegación se queda con el estilo por defecto para que se vea en el J3 (API 26).
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
+        enableEdgeToEdge(statusBarStyle = if (Noche.activa) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(s)
         setContent { Arena(recarga.intValue, actualizar) }
     }
@@ -152,6 +172,9 @@ fun Arena(recarga: Int, actualizar: Actualizar) {
             }
             item { Column(lados) {
                 Spacer(Modifier.height(24.dp)); Divider(); Spacer(Modifier.height(14.dp))
+                T("APARIENCIA", 10, Gris, 700, Modifier.padding(bottom = 8.dp), esp = 1f)
+                SelectorTema(RedHat)
+                Spacer(Modifier.height(18.dp))
                 PanelActualizar(actualizar)
                 Spacer(Modifier.height(16.dp))
                 T("Mantén pulsada una app para fijarla arriba.", 12, Gris, 400)
@@ -179,7 +202,7 @@ private fun Encabezado(ctx: Context) {
     Column {
         // Portada clara con el reloj y la fecha encima.
         Box(Modifier.fillMaxWidth().height(alto + arriba)) {
-            Image(painterResource(R.drawable.portada), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(painterResource(if (Noche.activa) R.drawable.portada_oscura else R.drawable.portada), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to Fondo.copy(alpha = 0.72f), 0.14f to Color.Transparent, 0.42f to Color.Transparent,
                 0.62f to Fondo.copy(alpha = 0.32f), 0.82f to Fondo.copy(alpha = 0.82f), 1f to Fondo)))
