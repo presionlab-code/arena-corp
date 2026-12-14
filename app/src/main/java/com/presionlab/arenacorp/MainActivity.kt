@@ -11,9 +11,13 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -28,7 +32,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -44,13 +52,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Fondo = Color(0xFF0E0E10)
-private val Capa = Color(0xFF1C1C20)
-private val Claro = Color(0xFFF2F2F3)
-private val Gris = Color(0xFF8B8B90)
-private val Rojo = Color(0xFFFF1414)
-private val Verde = Color(0xFF6FBF7A)
-private val Azul = Color(0xFF9EC5FF)
+private val Fondo = Color(0xFFF4F5F7)
+private val Capa = Color(0xFFFFFFFF)
+private val Linea = Color(0xFFE1E4E9)
+private val Claro = Color(0xFF1B1D21)   // texto principal
+private val Gris = Color(0xFF6B717C)
+private val Gris2 = Color(0xFF4F5560)
+private val Apagado = Color(0xFFC3C8D0)
+private val Rojo = Color(0xFFEE0000)    // solo la firma
+private val Verde = Color(0xFF1E9E5A)
+private val Azul = Color(0xFF1A66E0)    // botones primarios
 
 // Red Hat Display es fuente VARIABLE: hay que fijar el eje de peso con variationSettings,
 // si no Android sintetiza cada peso (faux-bold) y el scroll de la lista se pone lentísimo.
@@ -75,6 +86,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(s: Bundle?) {
+        // Borde a borde: la portada pasa por debajo de la barra de estado (reloj) con iconos oscuros.
+        // La barra de navegación se queda con el estilo por defecto para que se vea en el J3 (API 26).
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(s)
         setContent { Arena(recarga.intValue, actualizar) }
     }
@@ -110,41 +124,39 @@ fun Arena(recarga: Int, actualizar: Actualizar) {
     // Al volver al inicio (cada onResume incrementa recarga), la lista regresa arriba.
     LaunchedEffect(recarga) { lista.scrollToItem(0) }
 
-    Column(Modifier.fillMaxSize().background(Fondo).padding(horizontal = 22.dp)) {
-        Encabezado(ctx)
-
-        LazyColumn(Modifier.fillMaxSize().padding(top = 14.dp), state = lista) {
+    val lados = Modifier.padding(horizontal = 22.dp)
+    Box(Modifier.fillMaxSize().background(Fondo).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+        LazyColumn(Modifier.fillMaxSize(), state = lista) {
+            item { Encabezado(ctx) }
             if (fijadasApps.isNotEmpty()) {
-                item { T("FIJADAS", 10, Gris, 700, Modifier.padding(top = 8.dp, bottom = 4.dp), esp = 1f) }
+                item { T("FIJADAS", 11, Gris, 700, lados.padding(top = 8.dp, bottom = 4.dp), esp = 1f) }
                 itemsIndexed(fijadasApps) { i, a ->
-                    Row(Modifier.fillMaxWidth().clickable { lanzar(ctx, a) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(99.dp)).background(Rojo))
-                        Spacer(Modifier.width(12.dp))
+                    Row(Modifier.fillMaxWidth().clickable { lanzar(ctx, a) }.then(lados).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         T(a.nombre, 18, Claro, 500, Modifier.weight(1f), lineas = 1)
-                        Control("▲", if (i > 0) Claro else Color(0xFF3A3A3E)) { mover(i, -1) }
-                        Control("▼", if (i < fijadasApps.size - 1) Claro else Color(0xFF3A3A3E)) { mover(i, 1) }
+                        Control("▲", if (i > 0) Claro else Apagado) { mover(i, -1) }
+                        Control("▼", if (i < fijadasApps.size - 1) Claro else Apagado) { mover(i, 1) }
                         Control("✕", Gris) { quitar(a) }
                     }
                 }
-                item { Spacer(Modifier.height(6.dp)); Divider(); T("APLICACIONES", 10, Gris, 700, Modifier.padding(top = 14.dp, bottom = 4.dp), esp = 1f) }
+                item { Spacer(Modifier.height(6.dp)); Box(lados) { Divider() }; T("APLICACIONES", 11, Gris, 700, lados.padding(top = 14.dp, bottom = 4.dp), esp = 1f) }
             }
             items(apps, key = { it.clave }) { a ->
                 val fijada = a.clave in fijadasSet
                 Row(Modifier.fillMaxWidth().combinedClickable(onClick = { lanzar(ctx, a) }, onLongClick = {
                     if (fijada) quitar(a) else fijar(a)
                     Toast.makeText(ctx, if (fijada) "Quitada de fijadas" else "Fijada arriba", Toast.LENGTH_SHORT).show()
-                }).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(a.nombre, 18, if (fijada) Gris else Claro, 500, Modifier.weight(1f), lineas = 1)
-                    if (fijada) T("fijada", 11, Rojo, 700)
+                }).then(lados).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(a.nombre, 17, if (fijada) Gris else Gris2, 400, Modifier.weight(1f), lineas = 1)
+                    if (fijada) T("fijada", 11, Gris, 700)
                 }
             }
-            item {
+            item { Column(lados) {
                 Spacer(Modifier.height(24.dp)); Divider(); Spacer(Modifier.height(14.dp))
                 PanelActualizar(actualizar)
                 Spacer(Modifier.height(16.dp))
                 T("Mantén pulsada una app para fijarla arriba.", 12, Gris, 400)
                 Spacer(Modifier.height(24.dp))
-            }
+            } }
         }
     }
 }
@@ -162,46 +174,55 @@ private fun Encabezado(ctx: Context) {
     val fecha = remember(ahora) {
         SimpleDateFormat("EEEE d 'de' MMMM", Locale("es")).format(ahora).replaceFirstChar { it.uppercase() }
     }
+    val arriba = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val alto = (LocalConfiguration.current.screenHeightDp * 0.36f).coerceIn(210f, 300f).dp
     Column {
-        Row(Modifier.fillMaxWidth().padding(top = 34.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    T(horas, 52, Claro, 300)
-                    T(" $ampm", 16, Gris, 500, Modifier.padding(bottom = 10.dp))
+        // Portada clara con el reloj y la fecha encima.
+        Box(Modifier.fillMaxWidth().height(alto + arriba)) {
+            Image(painterResource(R.drawable.portada), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Fondo.copy(alpha = 0.72f), 0.14f to Color.Transparent, 0.42f to Color.Transparent,
+                0.62f to Fondo.copy(alpha = 0.32f), 0.82f to Fondo.copy(alpha = 0.82f), 1f to Fondo)))
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(22.dp, 14.dp, 22.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                    T("Arena Corp", 24, Claro, 800)
+                    Spacer(Modifier.width(5.dp))
+                    Box(Modifier.padding(bottom = 7.dp).size(7.dp).clip(RoundedCornerShape(2.dp)).background(Rojo))
+                    T("  by ", 12, Gris, 400, Modifier.padding(bottom = 3.dp))
+                    T("PRESION", 12, Claro, 300, Modifier.padding(bottom = 3.dp))
+                    T("LAB", 12, Rojo, 700, Modifier.padding(bottom = 3.dp))
                 }
-                T(fecha, 14, Gris, 500)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(99.dp)).background(if (cargando) Verde else if (bat <= 20) Rojo else Gris))
                 Spacer(Modifier.width(6.dp))
                 T("$bat%", 14, Claro, 700)
             }
+            Column(Modifier.align(Alignment.BottomStart).padding(22.dp, 0.dp, 22.dp, 16.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    T(horas, 60, Claro, 300, esp = -2f)
+                    T(" $ampm", 18, Gris2, 500, Modifier.padding(bottom = 10.dp))
+                }
+                T(fecha, 15, Gris2, 500)
+            }
         }
-        Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.Bottom) {
-            T("Arena Corp", 24, Claro, 800)
-            Spacer(Modifier.width(5.dp))
-            Box(Modifier.padding(bottom = 7.dp).size(7.dp).clip(RoundedCornerShape(2.dp)).background(Rojo))
-            T("  by ", 12, Gris, 400, Modifier.padding(bottom = 3.dp))
-            T("PRESION", 12, Claro, 300, Modifier.padding(bottom = 3.dp))
-            T("LAB", 12, Rojo, 700, Modifier.padding(bottom = 3.dp))
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(16.dp)).background(Capa).padding(16.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(22.dp, 14.dp, 22.dp, 0.dp).clip(RoundedCornerShape(12.dp)).background(Capa).border(1.dp, Linea, RoundedCornerShape(12.dp)).padding(14.dp, 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                T("RED WIFI", 10, Gris, 700, esp = 1f)
+                T("RED WIFI", 11, Gris, 700, esp = 1f)
                 Row(Modifier.padding(top = 3.dp).clickable {
                     if (ip != null) {
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ip", ip))
                         Toast.makeText(ctx, "IP copiada", Toast.LENGTH_SHORT).show()
                     }
                 }, verticalAlignment = Alignment.CenterVertically) {
-                    T(ip ?: "Sin conexión Wi-Fi", 19, Claro, 700)
-                    if (ip != null) T("  ⧉", 15, Azul, 700)
+                    T(ip ?: "Sin conexión Wi-Fi", 17, Claro, 600)
+                    if (ip != null) T("  ⧉", 15, Gris, 700)
                 }
             }
-            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Rojo).clickable {
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Azul).clickable {
                 if (!abrirRastro(ctx)) Toast.makeText(ctx, "Rastro no está instalado", Toast.LENGTH_SHORT).show()
             }.padding(16.dp, 10.dp)) { T("Escanear", 14, Color.White, 700) }
         }
+        Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -210,7 +231,7 @@ private fun Control(s: String, color: Color, al: () -> Unit) =
     Box(Modifier.clip(RoundedCornerShape(99.dp)).clickable { al() }.padding(8.dp)) { T(s, 15, color, 700) }
 
 @Composable
-private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF26262A)))
+private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Linea))
 
 @Composable
 private fun PanelActualizar(a: Actualizar) {
@@ -232,7 +253,7 @@ private fun PanelActualizar(a: Actualizar) {
     val fuerte = paso is Paso.Hay || paso is Paso.FaltaPermiso
     Column {
         T("ACTUALIZAR ARENA CORP", 10, Gris, 700, Modifier.padding(bottom = 8.dp), esp = 1f)
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (fuerte) Rojo else Capa).clickable {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (fuerte) Azul else Capa).border(1.dp, if (fuerte) Azul else Linea, RoundedCornerShape(14.dp)).clickable {
             when (paso) {
                 is Paso.Hay -> scope.launch { a.instalar(paso) }
                 is Paso.FaltaPermiso -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", ctx.packageName, null)))
@@ -244,16 +265,16 @@ private fun PanelActualizar(a: Actualizar) {
         T(nota, 12, if (paso is Paso.Fallo) Rojo else Gris, 400)
         if (paso is Paso.Bajando) {
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Capa)) {
-                Box(Modifier.fillMaxWidth(paso.parte.coerceIn(0f, 1f)).fillMaxHeight().background(Rojo))
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Linea)) {
+                Box(Modifier.fillMaxWidth(paso.parte.coerceIn(0f, 1f)).fillMaxHeight().background(Azul))
             }
         }
         if (paso is Paso.FaltaCodigo) {
             var c by remember { mutableStateOf("") }
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Capa).padding(13.dp, 11.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Capa).border(1.dp, Linea, RoundedCornerShape(11.dp)).padding(13.dp, 11.dp)) {
                 if (c.isEmpty()) T("Pega tu código de acceso…", 14, Gris, 400)
-                BasicTextField(c, { c = it }, textStyle = TextStyle(color = Claro, fontSize = 15.sp, fontFamily = RedHat), cursorBrush = SolidColor(Rojo), singleLine = true, modifier = Modifier.fillMaxWidth())
+                BasicTextField(c, { c = it }, textStyle = TextStyle(color = Claro, fontSize = 15.sp, fontFamily = RedHat), cursorBrush = SolidColor(Azul), singleLine = true, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(8.dp))
             Row {

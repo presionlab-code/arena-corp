@@ -1,51 +1,57 @@
 #!/usr/bin/env python3
-"""Genera los mipmaps del launcher (estándar PRESIONLAB: tile oscuro #141516,
-inicial clara en Red Hat Display, punto rojo arriba al centro).
-Uso:  python3 herramientas/iconos.py        (necesita Pillow)
+"""Genera los íconos del launcher de Android con el pictograma de la línea PRESIONLAB
+(lienzo "Íconos con pictograma"): cuadro blanco con borde fino #E1E4E9 y el pictograma
+(línea de 3 en rejilla de 48, una sola pieza azul #1A66E0).
+
+Toma el pictograma de herramientas/pictograma.svg (el <svg viewBox="0 0 48 48"> de la app; si
+no existe, lo saca de pc/src/main/resources/web/icono.svg) y escribe:
+  · mipmap-*/ic_launcher.png y ic_launcher_round.png   (Android 7 y el Samsung J3 sin ícono adaptable)
+  · mipmap-*/ic_launcher_frente.png y ic_launcher_mono.png + mipmap-anydpi-v26/*.xml  (ícono adaptable)
+Uso:  python3 herramientas/iconos.py        (necesita Pillow y cairosvg: pip install cairosvg)
 """
-import os
-from PIL import Image, ImageDraw, ImageFont
+import io, os, re
+import cairosvg
+from PIL import Image, ImageDraw
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-FONT = os.path.join(AQUI, "red_hat_display.ttf")
-RES = os.path.join(AQUI, "..", "app", "src", "main", "res")
-LETRA_TXT = "AC"
+RAIZ = os.path.join(AQUI, "..")
+RES = os.path.join(RAIZ, "app", "src", "main", "res")
+DENS = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 
-FONDO = (20, 21, 22, 255)      # #141516
-LETRA = (233, 233, 231, 255)   # #e9e9e7
-ROJO = (238, 0, 0, 255)        # #ee0000
-DENS = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
-K = 8
+def pictograma():
+    for p in (os.path.join(AQUI, "pictograma.svg"), os.path.join(RAIZ, "pc", "src", "main", "resources", "web", "icono.svg")):
+        if os.path.exists(p):
+            t = open(p, encoding="utf-8").read()
+            m = re.search(r'<svg[^>]*viewBox="0 0 48 48"[^>]*>(.*?)</svg>', t, re.S)
+            if m: return m.group(1)
+    raise SystemExit("No encuentro el pictograma (herramientas/pictograma.svg)")
 
-def _lienzo(texto, redondo):
-    n = 512 * K
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    if redondo:
-        d.ellipse((0, 0, n - 1, n - 1), fill=FONDO)
-    else:
-        d.rounded_rectangle((0, 0, n - 1, n - 1), radius=round(512 * 0.20) * K, fill=FONDO)
-    d.rectangle((236 * K, 40 * K, 276 * K - 1, 80 * K - 1), fill=ROJO)
-    tam = 330 * K
-    while tam > 10:
-        f = ImageFont.truetype(FONT, tam)
-        try: f.set_variation_by_axes([680])
-        except Exception: pass
-        x0, y0, x1, y1 = d.textbbox((0, 0), texto, font=f, anchor="lt")
-        if (y1 - y0) <= 250 * K and (x1 - x0) <= 330 * K:
-            break
-        tam -= 6 * K
-    d.text((256 * K, 300 * K), texto, font=f, fill=LETRA, anchor="mm")
-    return img
+def png(svg, lado):
+    return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode(), output_width=lado, output_height=lado))).convert("RGBA")
 
 def main():
-    for redondo, nombre in ((False, "ic_launcher"), (True, "ic_launcher_round")):
-        base = _lienzo(LETRA_TXT, redondo)
-        for carpeta, lado in DENS.items():
-            d = os.path.join(RES, f"mipmap-{carpeta}")
-            os.makedirs(d, exist_ok=True)
-            base.resize((lado, lado), Image.LANCZOS).save(os.path.join(d, f"{nombre}.png"))
-    print("Íconos listos en", RES)
+    p = pictograma()
+    mono = re.sub(r'#(14161A|1B1D21|1A66E0)', '#000000', p, flags=re.I)
+    cuadro = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect x="2" y="2" width="508" height="508" rx="116" fill="#FFFFFF" stroke="#E1E4E9" stroke-width="4"/><svg x="96" y="96" width="320" height="320" viewBox="0 0 48 48">{p}</svg></svg>'
+    redondo = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><circle cx="256" cy="256" r="254" fill="#FFFFFF" stroke="#E1E4E9" stroke-width="4"/><svg x="96" y="96" width="320" height="320" viewBox="0 0 48 48">{p}</svg></svg>'
+    frente = lambda c: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><svg x="31.5" y="31.5" width="45" height="45" viewBox="0 0 48 48">{c}</svg></svg>'
+    for carpeta, f in DENS.items():
+        d = os.path.join(RES, f"mipmap-{carpeta}"); os.makedirs(d, exist_ok=True)
+        png(cuadro, round(48 * f)).save(os.path.join(d, "ic_launcher.png"))
+        png(redondo, round(48 * f)).save(os.path.join(d, "ic_launcher_round.png"))
+        png(frente(p), round(108 * f)).save(os.path.join(d, "ic_launcher_frente.png"))
+        png(frente(mono), round(108 * f)).save(os.path.join(d, "ic_launcher_mono.png"))
+    d = os.path.join(RES, "mipmap-anydpi-v26"); os.makedirs(d, exist_ok=True)
+    xml = ('<?xml version="1.0" encoding="utf-8"?>\n<!-- Ícono adaptable (línea PRESIONLAB): cuadro blanco y el pictograma de la app. Lo genera herramientas/iconos.py. -->\n'
+           '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+           '    <background android:drawable="@color/icono_fondo" />\n'
+           '    <foreground android:drawable="@mipmap/ic_launcher_frente" />\n'
+           '    <monochrome android:drawable="@mipmap/ic_launcher_mono" />\n</adaptive-icon>\n')
+    for n in ("ic_launcher.xml", "ic_launcher_round.xml"):
+        open(os.path.join(d, n), "w", encoding="utf-8").write(xml)
+    v = os.path.join(RES, "values"); os.makedirs(v, exist_ok=True)
+    open(os.path.join(v, "icono.xml"), "w", encoding="utf-8").write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="icono_fondo">#FFFFFF</color>\n</resources>\n')
+    print("Íconos listos en", os.path.normpath(RES))
 
 if __name__ == "__main__":
     main()
