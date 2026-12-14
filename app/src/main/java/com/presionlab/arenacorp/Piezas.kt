@@ -43,7 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Paleta PRESIONLAB. Cada color se lee de Noche, así toda la app cambia de claro a oscuro.
-fun tono(claro: Long, oscuro: Long) = Color(if (Noche.activa) oscuro else claro)
+fun tono(claro: Long, oscuro: Long) = androidx.compose.ui.graphics.lerp(Color(claro), Color(oscuro), Noche.mezcla)
 val Fondo: Color get() = tono(0xFFF4F5F7, 0xFF0F1012)
 val Capa: Color get() = tono(0xFFFFFFFF, 0xFF18191C)
 val Linea: Color get() = tono(0xFFE1E4E9, 0xFF2C2F35)

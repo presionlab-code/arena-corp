@@ -59,20 +59,37 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 
 // Modo oscuro: sigue el ajuste del sistema o la elección de Configuración › Apariencia.
 object Noche {
     var activa by mutableStateOf(false)
+    /** 0 = claro, 1 = oscuro; en medio mientras el cambio se funde. */
+    var mezcla by androidx.compose.runtime.mutableFloatStateOf(0f)
+    private var anim: android.animation.ValueAnimator? = null
     /** "auto" (sigue al sistema), "claro" u "oscuro". Se guarda en esta app. */
     fun modo(ctx: Context) = ctx.getSharedPreferences("apariencia", 0).getString("tema", "auto") ?: "auto"
-    fun aplicar(act: android.app.Activity) {
+    private fun aplicarSinFundir(act: android.app.Activity) {
         val sistema = (act.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         activa = when (modo(act)) { "claro" -> false; "oscuro" -> true; else -> sistema }
     }
-    /** Guarda la elección y rehace la pantalla para que todo cambie al instante (portada incluida). */
+    fun aplicar(act: android.app.Activity) { aplicarSinFundir(act); anim?.cancel(); mezcla = if (activa) 1f else 0f }
+    /** Guarda la elección y funde los colores al nuevo modo; la portada cambia sola porque lee [activa]. */
     fun elegir(act: android.app.Activity, m: String) {
         act.getSharedPreferences("apariencia", 0).edit().putString("tema", m).apply()
-        act.recreate()
+        val antes = activa
+        aplicarSinFundir(act)
+        if (activa == antes) return
+        // Los colores se funden al nuevo modo en 0.4 s, como en TClock, sin rehacer la pantalla.
+        (act as? androidx.activity.ComponentActivity)?.enableEdgeToEdge(statusBarStyle = if (activa) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(mezcla, if (activa) 1f else 0f).apply {
+            duration = 400
+            interpolator = android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)
+            addUpdateListener { mezcla = it.animatedValue as Float }
+            start()
+        }
     }
 }
 
@@ -150,7 +167,7 @@ fun Arena(recarga: Int, actualizar: Actualizar, estado: Estado) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Fondo)) {
+    Box(Modifier.fillMaxSize().background(Fondo).entra(estado.pantalla)) {
         when (estado.pantalla) {
             Pantalla.Inicio -> Inicio(recarga, apps, fijadasApps, fijadasSet, { lanzar(ctx, it) }, { estado.menu = it },
                 { estado.pantalla = Pantalla.Buscar }, { estado.pantalla = Pantalla.Configuracion })
@@ -419,7 +436,7 @@ private fun Modifier.tarjeta(): Modifier = this.clip(Tarjeta).background(Capa).b
 @Composable
 private fun Configuracion(nFijadas: Int, actualizar: Actualizar, alFijadas: () -> Unit, volver: () -> Unit) {
     val ctx = LocalContext.current
-    val actual = remember { Noche.modo(ctx) }
+    var actual by remember { androidx.compose.runtime.mutableStateOf(Noche.modo(ctx)) }
     Column(Modifier.fillMaxSize().background(Fondo).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         BarraArriba("Configuración", volver)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
@@ -439,7 +456,7 @@ private fun Configuracion(nFijadas: Int, actualizar: Actualizar, alFijadas: () -
                 listOf("auto" to "Automático", "claro" to "Claro", "oscuro" to "Oscuro").forEach { (clave, nombre) ->
                     val sel = clave == actual
                     Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(8.dp)).background(if (sel) Azul else Color.Transparent).clickable {
-                        if (!sel) (ctx as? android.app.Activity)?.let { Estado.tras = Pantalla.Configuracion; Noche.elegir(it, clave) }
+                        if (!sel) { actual = clave; (ctx as? android.app.Activity)?.let { Noche.elegir(it, clave) } }
                     }, Alignment.Center) { T(nombre, 14, if (sel) SobreAzul else Claro, if (sel) 600 else 500) }
                 }
             }
@@ -542,4 +559,13 @@ private fun Flecha(dibujo: List<String>, nombre: String, activa: Boolean, al: ()
     Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = activa, onClickLabel = nombre, onClick = al), Alignment.Center) {
         Pictograma(dibujo, if (activa) Claro else Borde2, 20.dp)
     }
+}
+
+/** Cada pantalla nueva entra suave desde abajo (0.28 s), como en TClock. Va después del fondo, para que el fondo no parpadee. */
+fun Modifier.entra(clave: Any?): Modifier = composed {
+    val a = androidx.compose.runtime.remember(clave) { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(a) {
+        a.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(.2f, .8f, .2f, 1f)))
+    }
+    graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 6f * density }
 }
