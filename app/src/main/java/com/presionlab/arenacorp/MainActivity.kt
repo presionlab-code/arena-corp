@@ -481,11 +481,10 @@ private fun PanelActualizar(a: Actualizar) {
         is Paso.FaltaPermiso -> "Dar permiso" to "Android lo pide una vez para instalar"
         is Paso.Bajando -> "Bajando…" to "${(paso.parte * 100).toInt()} %"
         Paso.Instalando -> "Instalando…" to "Se abrirá de nuevo sola"
-        is Paso.FaltaCodigo -> "Buscar actualización" to "Hace falta tu código de acceso"
         is Paso.Fallo -> "Intentar de nuevo" to paso.motivo
     }
     val fuerte = paso is Paso.Hay || paso is Paso.FaltaPermiso
-    val ocupado = paso is Paso.Buscando || paso is Paso.Bajando || paso is Paso.Instalando || paso is Paso.FaltaCodigo
+    val ocupado = paso is Paso.Buscando || paso is Paso.Bajando || paso is Paso.Instalando
     Column(Modifier.fillMaxWidth().tarjeta().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row {
             T("Arena Corp", 16, Claro, 500, Modifier.weight(1f).alignByBaseline())
@@ -509,18 +508,6 @@ private fun PanelActualizar(a: Actualizar) {
             }
         }
         T(nota, 13, if (paso is Paso.Fallo) Rojo else Gris, 400)
-        if (paso is Paso.FaltaCodigo) {
-            var c by remember { mutableStateOf("") }
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Fondo).border(1.dp, Linea, RoundedCornerShape(8.dp)).padding(13.dp, 11.dp)) {
-                if (c.isEmpty()) T("Pega tu código de acceso…", 14, Gris, 400)
-                BasicTextField(c, { c = it }, Modifier.fillMaxWidth(), textStyle = estilo(15, Claro), cursorBrush = SolidColor(Azul), singleLine = true)
-            }
-            Row {
-                T("Crear uno", 13, Gris, 500, Modifier.clickable { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Actualizar.CREAR))) })
-                Spacer(Modifier.weight(1f))
-                T("Guardar", 13, Claro, 700, Modifier.clickable { scope.launch { a.guardarCodigo(c) } })
-            }
-        }
     }
 }
 

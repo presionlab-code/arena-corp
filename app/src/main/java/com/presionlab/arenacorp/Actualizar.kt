@@ -25,12 +25,11 @@ sealed interface Paso {
     data class FaltaPermiso(val hay: Hay) : Paso
     data class Bajando(val parte: Float) : Paso
     data object Instalando : Paso
-    data class FaltaCodigo(val motivo: String? = null) : Paso
     data class Fallo(val motivo: String) : Paso
 }
 
 /**
- * Baja la versión más reciente de Arena de su repositorio privado y se la da a Android para instalarla.
+ * Baja la versión más reciente de Arena Corp de GitHub (repositorio público, sin código de acceso) y se la da a Android para instalarla.
  * Android solo la acepta si lleva la misma firma que la instalada.
  */
 class Actualizar(private val ctx: Context) {
@@ -57,6 +56,8 @@ class Actualizar(private val ctx: Context) {
         }
     }
 
+    // Las versiones viejas pedían un código de acceso: ya no hace falta y se borra del teléfono
+    init { if (prefs.contains("codigo")) prefs.edit().remove("codigo").apply() }
     init { ctx.registerReceiver(respuesta, IntentFilter(AVISO), Context.RECEIVER_NOT_EXPORTED) }
     fun soltar() = ctx.unregisterReceiver(respuesta)
 
@@ -70,19 +71,12 @@ class Actualizar(private val ctx: Context) {
     /** Al abrir el menú: lo que quedó de antes ya no vale. */
     fun olvidar() { if (!ocupado) paso = Paso.Nada }
 
-    suspend fun guardarCodigo(c: String) {
-        if (!FORMATO.matches(c.trim())) { paso = Paso.FaltaCodigo("Ese no es un código de acceso. Cópialo completo."); return }
-        prefs.edit().putString("codigo", c.trim()).apply()
-        buscar()
-    }
-
     suspend fun buscar() {
         if (ocupado) return
-        val codigo = prefs.getString("codigo", null) ?: run { paso = Paso.FaltaCodigo(); return }
         paso = Paso.Buscando
         paso = withContext(Dispatchers.IO) {
             runCatching {
-                val con = abrir("$api/repos/$REPO/releases/latest", codigo, "application/vnd.github+json")
+                val con = abrir("$api/repos/$REPO/releases/latest", "application/vnd.github+json")
                 try {
                     when (con.responseCode) {
                         200 -> {
@@ -93,8 +87,8 @@ class Actualizar(private val ctx: Context) {
                             if (apk == null || !masNueva(v, BuildConfig.VERSION_NAME)) Paso.AlDia
                             else Paso.Hay(v, apk.getString("url"), apk.getLong("size"))
                         }
-                        401 -> { prefs.edit().remove("codigo").apply(); Paso.FaltaCodigo("El código venció o no es válido.") }
-                        403, 404 -> { prefs.edit().remove("codigo").apply(); Paso.FaltaCodigo("Ese código no tiene permiso para Arena.") }
+                        403, 429 -> Paso.Fallo("GitHub pide esperar un rato. Prueba más tarde.")
+                        404 -> Paso.Fallo("Todavía no hay versiones publicadas")
                         else -> Paso.Fallo("GitHub no respondió bien (${con.responseCode})")
                     }
                 } finally { con.disconnect() }
@@ -106,7 +100,6 @@ class Actualizar(private val ctx: Context) {
         if (ocupado) return
         // Android lo pide una sola vez; si se pide a mitad de la instalación, la cancela
         if (!ctx.packageManager.canRequestPackageInstalls()) { paso = Paso.FaltaPermiso(hay); return }
-        val codigo = prefs.getString("codigo", null) ?: return
         paso = Paso.Bajando(0f)
         val motivo = withContext(Dispatchers.IO) {
             val instalador = ctx.packageManager.packageInstaller
@@ -119,13 +112,13 @@ class Actualizar(private val ctx: Context) {
                 if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 id = instalador.createSession(p)
                 instalador.openSession(id).use { s ->
-                    var con = abrir(hay.url, codigo, "application/octet-stream")
-                    // GitHub manda a otro servidor (puede haber varios saltos): allí se va sin el código de acceso
+                    var con = abrir(hay.url, "application/octet-stream")
+                    // GitHub manda a otro servidor (puede haber varios saltos)
                     var saltos = 0
                     while (con.responseCode in 301..308 && saltos++ < 5) {
                         val destino = con.getHeaderField("Location")
                         con.disconnect()
-                        con = abrir(destino, null, "application/octet-stream")
+                        con = abrir(destino, "application/octet-stream")
                     }
                     if (con.responseCode != 200) error("el servidor respondió ${con.responseCode}")
                     var van = 0L
@@ -156,22 +149,17 @@ class Actualizar(private val ctx: Context) {
     /** Al volver de dar el permiso, sigue sola. */
     suspend fun seguir() { (paso as? Paso.FaltaPermiso)?.let { if (ctx.packageManager.canRequestPackageInstalls()) instalar(it.hay) } }
 
-    private fun abrir(url: String, codigo: String?, tipo: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+    private fun abrir(url: String, tipo: String) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 20_000
         instanceFollowRedirects = false
         setRequestProperty("Accept", tipo)
         setRequestProperty("User-Agent", "ArenaCorp")
-        if (codigo != null) setRequestProperty("Authorization", "Bearer $codigo")
     }
 
     companion object {
-        private const val REPO = "indigo2121/arena-corp"
+        private const val REPO = "presionlab-code/arena-corp"
         private const val AVISO = "com.presionlab.arenacorp.INSTALADA"
-        private val FORMATO = Regex("^(github_pat_|ghp_)[A-Za-z0-9_]{20,255}$")
-
-        /** Donde se crea el código: solo falta elegir el repositorio arena. */
-        const val CREAR = "https://github.com/settings/personal-access-tokens/new?name=Arena+Corp&description=Actualizar+Arena+Corp+desde+el+celular&target_name=indigo2121&expires_in=366&contents=read"
 
         fun masNueva(a: String, b: String): Boolean {
             val (x, y) = listOf(a, b).map { v -> v.split(".").map { it.toIntOrNull() ?: 0 } }
